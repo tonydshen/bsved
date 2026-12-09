@@ -8,6 +8,7 @@ const api: BsvedApi = {
   auth: {
     current: () => call('auth:current'),
     login: (email, password) => call('auth:login', email, password),
+    register: (info) => call('auth:register', info),
     logout: () => call('auth:logout'),
   },
   projects: {

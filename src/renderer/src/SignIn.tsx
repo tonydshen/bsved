@@ -3,16 +3,24 @@ import type { Session } from '../../shared/api';
 import { api } from './lib';
 
 export function SignIn({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [f, setF] = useState({ firstName: '', lastName: '', email: '', phone: '', password: '', again: '' });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
+  const registering = mode === 'register';
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setBusy(true);
     setError('');
-    const r = await api.auth.login(email, password);
+    if (registering) {
+      if (f.password.length < 8) return setError('Your password needs at least 8 characters.');
+      if (f.password !== f.again) return setError('The two passwords are not the same.');
+    }
+    setBusy(true);
+    const r = registering
+      ? await api.auth.register({ firstName: f.firstName, lastName: f.lastName, email: f.email, phone: f.phone, password: f.password })
+      : await api.auth.login(f.email, f.password);
     setBusy(false);
     if (r.ok) onSignedIn(r.session);
     else setError(r.error);
@@ -22,22 +30,54 @@ export function SignIn({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
     <div className="center">
       <form className="card signin" onSubmit={submit}>
         <h1>Blue Sky Video Editor</h1>
-        <p className="muted">Make longer videos on your own computer, with your own clips and music. Sign in to start.</p>
+        <p className="muted">
+          {registering
+            ? 'Create your account. You only do this once.'
+            : 'Make longer videos on your own computer, with your own clips and music. Sign in to start.'}
+        </p>
 
+        {registering && (
+          <>
+            <label>First name</label>
+            <input type="text" autoFocus required value={f.firstName} onChange={set('firstName')} autoComplete="given-name" />
+            <label>Last name</label>
+            <input type="text" required value={f.lastName} onChange={set('lastName')} autoComplete="family-name" />
+          </>
+        )}
         <label>Email</label>
-        <input type="email" autoFocus value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" />
+        <input type="email" autoFocus={!registering} required value={f.email} onChange={set('email')} autoComplete="username" />
+        {registering && (
+          <>
+            <label>Phone</label>
+            <input type="tel" required value={f.phone} onChange={set('phone')} autoComplete="tel" />
+          </>
+        )}
         <label>Password</label>
-        <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
+        <input type="password" required value={f.password} onChange={set('password')} autoComplete={registering ? 'new-password' : 'current-password'} />
+        {registering && (
+          <>
+            <label>Password again</label>
+            <input type="password" required value={f.again} onChange={set('again')} autoComplete="new-password" />
+          </>
+        )}
 
         {error && <div className="error">{error}</div>}
-        <button className="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button className="primary" disabled={busy}>
+          {busy ? 'Please wait…' : registering ? 'Register' : 'Sign in'}
+        </button>
 
         <p className="muted small">
-          Not registered yet? Registration is required to use the editor.{' '}
-          <a href="https://datacommlab.com" target="_blank" rel="noreferrer">datacommlab.com</a>
-        </p>
-        <p className="dev-note">
-          Development build: the sign-in server is not built yet, so any email and password is accepted.
+          {registering ? 'Already registered? ' : 'Not registered yet? '}
+          <a
+            href="#"
+            onClick={(e) => {
+              e.preventDefault();
+              setError('');
+              setMode(registering ? 'login' : 'register');
+            }}
+          >
+            {registering ? 'Sign in' : 'Create an account'}
+          </a>
         </p>
       </form>
     </div>

@@ -6,7 +6,7 @@ import { probe } from '../engine/probe';
 import { renderProject } from '../engine/render';
 import { FINAL_QUALITY, PREVIEW_QUALITY, type Project, type RenderOptions } from '../engine/types';
 import type { Quality } from '../shared/api';
-import { currentSession, login, logout } from './auth';
+import { currentSession, login, logout, register } from './auth';
 import { thumbnail } from './media';
 import { createOrOpen, listProjects, loadProject, projectsDir, removeProject, saveProject, setProjectsDir } from './projects';
 
@@ -83,6 +83,7 @@ function registerIpc() {
 
   ipcMain.handle('auth:current', () => currentSession());
   ipcMain.handle('auth:login', (_e, email: string, password: string) => login(email, password));
+  ipcMain.handle('auth:register', (_e, info) => register(info));
   ipcMain.handle('auth:logout', () => logout());
 
   ipcMain.handle('projects:list', () => listProjects());

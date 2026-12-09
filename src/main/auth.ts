@@ -1,19 +1,24 @@
 /**
- * Sign-in. bsved is for registered users only (and a paid plan later), so the
- * real check is the server's. The server half is not built yet: until it is,
- * a development build accepts any email and password and says so on screen.
+ * Sign-in and registration against datacommlab.com (backend/bsved_api.php, app code 1003).
+ * bsved is for registered users only. The app keeps a random session token (never the password).
+ * Offline use: a saved session keeps working without the internet; it's re-checked whenever the
+ * server can be reached, and only a definite "expired/invalid" answer signs the user out.
  */
 import { app } from 'electron';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { Session } from '../shared/api';
+import type { RegisterInfo, Session } from '../shared/api';
 
-export const AUTH_URL = 'https://datacommlab.com/scripts/bsved_api.php';
+export const AUTH_URL = process.env.BSVED_AUTH_URL ?? 'https://datacommlab.com/scripts/bsved_api.php';
+
+type Result = { ok: true; session: Session } | { ok: false; error: string };
+interface Reply { ok: boolean; error?: string; token?: string; name?: string; email?: string }
 
 const sessionFile = () => join(app.getPath('userData'), 'session.json');
-const devAuth = () => !app.isPackaged || process.env.BSVED_DEV_AUTH === '1';
+/** Test/dev only: accept any login without a server. Never on unless BSVED_DEV_AUTH=1. */
+const devAuth = () => process.env.BSVED_DEV_AUTH === '1';
 
-export function currentSession(): Session | null {
+function readSession(): Session | null {
   try {
     return existsSync(sessionFile()) ? (JSON.parse(readFileSync(sessionFile(), 'utf8')) as Session) : null;
   } catch {
@@ -21,29 +26,67 @@ export function currentSession(): Session | null {
   }
 }
 
-export async function login(email: string, password: string): Promise<{ ok: true; session: Session } | { ok: false; error: string }> {
+async function post(fields: Record<string, string>): Promise<{ status: number; data: Reply } | null> {
+  try {
+    const res = await fetch(AUTH_URL, { method: 'POST', body: new URLSearchParams(fields), signal: AbortSignal.timeout(15000) });
+    const data = (await res.json()) as Reply;
+    return { status: res.status, data };
+  } catch {
+    return null; // offline, DNS, timeout, or a non-JSON reply
+  }
+}
+
+function saved(r: Reply, fallbackEmail: string): Result {
+  if (!r.token) return { ok: false, error: 'The server sent an unexpected reply. Please try again.' };
+  const session: Session = { email: r.email ?? fallbackEmail, name: r.name ?? fallbackEmail, dev: false, token: r.token };
+  writeFileSync(sessionFile(), JSON.stringify(session));
+  return { ok: true, session };
+}
+
+const OFFLINE = "Can't reach datacommlab.com. Check your internet connection and try again.";
+
+export async function currentSession(): Promise<Session | null> {
+  const s = readSession();
+  if (!s) return null;
+  if (s.dev) return devAuth() ? s : null; // a dev session never counts in a real build
+  if (!s.token) return null;
+  const r = await post({ action: 'session', token: s.token });
+  if (r && r.status === 401) {
+    logout();
+    return null;
+  }
+  return s;
+}
+
+export async function login(email: string, password: string): Promise<Result> {
   email = email.trim();
   if (!email || !password) return { ok: false, error: 'Enter your email and password.' };
-
   if (devAuth()) {
     const session: Session = { email, name: email.split('@')[0], dev: true };
     writeFileSync(sessionFile(), JSON.stringify(session));
     return { ok: true, session };
   }
-
-  try {
-    const form = new URLSearchParams({ action: 'login', email, password });
-    const res = await fetch(AUTH_URL, { method: 'POST', body: form });
-    const data = (await res.json()) as { ok: boolean; error?: string; name?: string };
-    if (!data.ok) return { ok: false, error: data.error ?? 'Sign-in failed.' };
-    const session: Session = { email, name: data.name ?? email, dev: false };
-    writeFileSync(sessionFile(), JSON.stringify(session));
-    return { ok: true, session };
-  } catch {
-    return { ok: false, error: "Can't reach datacommlab.com. Check your internet connection and try again." };
-  }
+  const r = await post({ action: 'login', email, password });
+  if (!r) return { ok: false, error: OFFLINE };
+  return r.data.ok ? saved(r.data, email) : { ok: false, error: r.data.error ?? 'Sign-in failed.' };
 }
 
-export function logout(): void {
+export async function register(info: RegisterInfo): Promise<Result> {
+  if (devAuth()) return login(info.email, info.password);
+  const r = await post({
+    action: 'register',
+    first_name: info.firstName,
+    last_name: info.lastName,
+    email: info.email.trim(),
+    phone: info.phone,
+    password: info.password,
+  });
+  if (!r) return { ok: false, error: OFFLINE };
+  return r.data.ok ? saved(r.data, info.email) : { ok: false, error: r.data.error ?? 'Registration failed.' };
+}
+
+export async function logout(): Promise<void> {
+  const s = readSession();
   rmSync(sessionFile(), { force: true });
+  if (s?.token) await post({ action: 'logout', token: s.token });
 }

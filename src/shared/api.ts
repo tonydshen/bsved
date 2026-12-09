@@ -13,6 +13,16 @@ export interface Session {
   name: string;
   /** True while the sign-in server isn't built yet and any login is accepted. */
   dev: boolean;
+  /** Server session token (never the password). */
+  token?: string;
+}
+
+export interface RegisterInfo {
+  firstName: string;
+  lastName: string;
+  email: string;
+  phone: string;
+  password: string;
 }
 
 export type Quality = 'final' | 'hd';
@@ -22,6 +32,7 @@ export interface BsvedApi {
   auth: {
     current(): Promise<Session | null>;
     login(email: string, password: string): Promise<{ ok: true; session: Session } | { ok: false; error: string }>;
+    register(info: RegisterInfo): Promise<{ ok: true; session: Session } | { ok: false; error: string }>;
     logout(): Promise<void>;
   };
   projects: {
