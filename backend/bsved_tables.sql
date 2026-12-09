@@ -7,3 +7,8 @@ CREATE TABLE IF NOT EXISTS bsved_sessions (
   created_at DATETIME NOT NULL, expires_at DATETIME NOT NULL, INDEX (customer_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE TABLE IF NOT EXISTS bsved_attempts (
   id BIGINT AUTO_INCREMENT PRIMARY KEY, akey CHAR(64) NOT NULL, at INT NOT NULL, INDEX (akey, at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- The web app's DB user ('bluesky_app') only has rights on tables it was granted, so grant the new ones too.
+GRANT SELECT, INSERT, UPDATE, DELETE ON bluesky.bsved_credentials TO 'bluesky_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON bluesky.bsved_sessions    TO 'bluesky_app'@'localhost';
+GRANT SELECT, INSERT, UPDATE, DELETE ON bluesky.bsved_attempts    TO 'bluesky_app'@'localhost';
