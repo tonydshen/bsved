@@ -51,6 +51,16 @@ function db(): PDO
 /** Idempotent. Needs CREATE privilege once; otherwise run backend/bsved_tables.sql by hand. */
 function ensure_tables(PDO $pdo): void
 {
+    // MySQL checks the CREATE privilege even when the table already exists, so only try
+    // to create when a table is really missing (the web user normally can't CREATE).
+    try {
+        $pdo->query('SELECT 1 FROM bsved_credentials LIMIT 1');
+        $pdo->query('SELECT 1 FROM bsved_sessions LIMIT 1');
+        $pdo->query('SELECT 1 FROM bsved_attempts LIMIT 1');
+        return;
+    } catch (PDOException $e) {
+        if ($e->getCode() !== '42S02') throw $e; // anything but "table doesn't exist"
+    }
     $pdo->exec("CREATE TABLE IF NOT EXISTS bsved_credentials (
         customer_id INT NOT NULL PRIMARY KEY,
         password_hash VARCHAR(255) NOT NULL,
