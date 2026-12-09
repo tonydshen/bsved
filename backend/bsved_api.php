@@ -20,7 +20,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
 const BSVED_APP_CODE    = 1003;
-const BSVED_DB_CONFIG   = '/var/www/html/includes/bluesky_db.php';
+define('BSVED_DB_CONFIG', getenv('BSVED_DB_CONFIG') ?: '/var/www/html/includes/bluesky_db.php');
 const BSVED_SESSION_DAYS = 90;
 const BSVED_MIN_PASSWORD = 8;
 const BSVED_MAX_FAILS    = 8;      // failed sign-ins per email+IP ...
