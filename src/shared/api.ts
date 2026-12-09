@@ -1,0 +1,61 @@
+/** The bridge between the window (renderer) and the main process. Types only. */
+import type { MediaInfo, Project } from '../engine/types';
+
+export interface ProjectEntry {
+  title: string;
+  path: string;
+  modified: number;
+  clipCount: number;
+}
+
+export interface Session {
+  email: string;
+  name: string;
+  /** True while the sign-in server isn't built yet and any login is accepted. */
+  dev: boolean;
+}
+
+export type Quality = 'final' | 'hd';
+
+export interface BsvedApi {
+  startup(): Promise<{ openPath: string | null; version: string }>;
+  auth: {
+    current(): Promise<Session | null>;
+    login(email: string, password: string): Promise<{ ok: true; session: Session } | { ok: false; error: string }>;
+    logout(): Promise<void>;
+  };
+  projects: {
+    list(): Promise<ProjectEntry[]>;
+    /** Opens the project with this name if it exists (names are unique), else creates it. */
+    create(title: string): Promise<{ path: string; project: Project; existed: boolean }>;
+    open(path: string): Promise<{ path: string; project: Project }>;
+    openDialog(): Promise<{ path: string; project: Project } | null>;
+    /** The folder projects are kept in. */
+    folder(): Promise<string>;
+    /** Lets the user pick or create the Projects folder; returns it, or null if cancelled. */
+    chooseFolder(): Promise<string | null>;
+    save(path: string, project: Project): Promise<void>;
+    remove(path: string): Promise<void>;
+  };
+  pick: {
+    videos(): Promise<string[]>;
+    audio(): Promise<string | null>;
+  };
+  media: {
+    probe(path: string): Promise<{ ok: true; info: MediaInfo } | { ok: false; error: string }>;
+    thumbnail(path: string): Promise<string | null>;
+  };
+  render: {
+    preview(project: Project): Promise<{ ok: true; file: string; durationSec: number } | { ok: false; error: string }>;
+    export(project: Project, quality: Quality): Promise<{ ok: true; file: string } | { ok: false; error: string; cancelled?: boolean }>;
+    cancel(): Promise<void>;
+    onProgress(cb: (fraction: number) => void): () => void;
+  };
+  reveal(path: string): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    bsved: BsvedApi;
+  }
+}
