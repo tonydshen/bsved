@@ -11,8 +11,9 @@ jobs:
         # Each OS builds its own installer so the right FFmpeg binary is bundled.
         include:
           - { os: windows-latest, name: windows }
-          - { os: macos-latest, name: mac-arm64 }
-          - { os: macos-15-intel, name: mac-intel }
+          # Mac builds are paused (low priority). To bring them back, uncomment:
+          # - { os: macos-latest, name: mac-arm64 }
+          # - { os: macos-15-intel, name: mac-intel }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
