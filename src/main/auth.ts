@@ -29,10 +29,15 @@ function readSession(): Session | null {
 async function post(fields: Record<string, string>): Promise<{ status: number; data: Reply } | null> {
   try {
     const res = await fetch(AUTH_URL, { method: 'POST', body: new URLSearchParams(fields), signal: AbortSignal.timeout(15000) });
-    const data = (await res.json()) as Reply;
-    return { status: res.status, data };
+    const text = await res.text();
+    try {
+      return { status: res.status, data: JSON.parse(text) as Reply };
+    } catch {
+      // The server answered, but not with our API (wrong address, maintenance page, ...)
+      return { status: res.status, data: { ok: false, error: `The sign-in server gave an unexpected answer (HTTP ${res.status}). Please try again later.` } };
+    }
   } catch {
-    return null; // offline, DNS, timeout, or a non-JSON reply
+    return null; // offline, DNS, or timeout
   }
 }
 
