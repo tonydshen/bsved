@@ -3,6 +3,7 @@
 !include nsDialogs.nsh
 !include LogicLib.nsh
 
+!ifndef BUILD_UNINSTALLER   ; the uninstaller pass never shows these pages (unreferenced functions are errors there)
 Var BsvedProjDir
 Var BsvedProjEdit
 
@@ -38,6 +39,8 @@ Function BsvedProjectsLeave
     Abort
   ${EndIf}
 FunctionEnd
+
+!endif
 
 !macro customPageAfterChangeDir
   Page custom BsvedProjectsPage BsvedProjectsLeave
