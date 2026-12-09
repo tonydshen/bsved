@@ -12,7 +12,7 @@ jobs:
         include:
           - { os: windows-latest, name: windows }
           - { os: macos-latest, name: mac-arm64 }
-          - { os: macos-13, name: mac-intel }
+          - { os: macos-15-intel, name: mac-intel }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
