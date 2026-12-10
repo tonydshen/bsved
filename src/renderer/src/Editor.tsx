@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Clip, Position, Project, TransitionKey } from '../../engine/types';
+import { MAX_TRANSITION_SEC, MIN_TRANSITION_SEC, type Clip, type Position, type Project, type TransitionKey } from '../../engine/types';
 import type { Quality } from '../../shared/api';
 import { SoundBar } from './SoundBar';
 import { VideoBar } from './VideoBar';
@@ -14,7 +14,16 @@ export interface Meta {
 }
 
 type SettingsTab = 'Cover' | 'Ending' | 'Description';
-type Job = { kind: 'preview' | 'export'; fraction: number } | null;
+type Job = { kind: 'preview' | 'export'; fraction: number; startedAt: number } | null;
+
+/** "0:42 so far · about 1:10 left". The estimate waits until there's enough progress to mean something. */
+function timeLeft(job: NonNullable<Job>): string {
+  const elapsed = (Date.now() - job.startedAt) / 1000;
+  const so = `${fmtTime(elapsed)} so far`;
+  if (job.fraction < 0.03 || elapsed < 3) return so;
+  const left = (elapsed * (1 - job.fraction)) / job.fraction;
+  return `${so} · about ${fmtTime(Math.max(1, left))} left`;
+}
 
 export function Editor({ path, initial, onClose }: { path: string; initial: Project; onClose: () => void }) {
   const [project, setProject] = useState<Project>(initial);
@@ -61,6 +70,15 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
     }
   }, [paths.join('|')]);
 
+  // Re-draw twice a second while a job runs so the elapsed time and time left keep moving.
+  const [, setTick] = useState(0);
+  const running = !!job;
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => setTick((n) => n + 1), 500);
+    return () => clearInterval(id);
+  }, [running]);
+
   // --- Progress of a preview or export. ---
   useEffect(() => api.render.onProgress((fraction) => setJob((j) => (j ? { ...j, fraction } : j))), []);
 
@@ -70,6 +88,16 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
     project.clips.length === 0 ? 'Add at least one video first.'
     : missing.length > 0 ? `Some files can't be found: ${missing.map(baseName).join(', ')}. Remove them or move them back.`
     : null;
+  // A transition has to be shorter than half of every clip (and card) it touches.
+  const shortest = Math.min(
+    ...project.clips.map((c) => meta[c.path]?.durationSec ?? Infinity),
+    ...(project.cover.enabled ? [project.cover.durationSec] : []),
+    ...(project.ending.enabled ? [project.ending.durationSec] : []),
+  );
+  const maxTransition = Math.max(MIN_TRANSITION_SEC, Math.min(MAX_TRANSITION_SEC, Math.floor((shortest / 2) * 10) / 10));
+  const transitionSec = Math.min(project.transitionSec, maxTransition);
+  const gaps = Math.max(0, project.clips.length - 1 + (project.cover.enabled ? 1 : 0) + (project.ending.enabled ? 1 : 0));
+  const finalLength = total + (project.cover.enabled ? project.cover.durationSec : 0) + (project.ending.enabled ? project.ending.durationSec : 0) - gaps * transitionSec;
   const current = renderKey(project);
   const stale = !!preview && preview.key !== current;
 
@@ -119,7 +147,7 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
   // --- Preview and export. ---
   const makePreview = async () => {
     setMessage(null);
-    setJob({ kind: 'preview', fraction: 0 });
+    setJob({ kind: 'preview', fraction: 0, startedAt: Date.now() });
     const key = current;
     const r = await api.render.preview(project);
     setJob(null);
@@ -130,7 +158,7 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
   const doExport = async (quality: Quality) => {
     setExportOpen(false);
     setMessage(null);
-    setJob({ kind: 'export', fraction: 0 });
+    setJob({ kind: 'export', fraction: 0, startedAt: Date.now() });
     const r = await api.render.export(project, quality);
     setJob(null);
     if (r.ok) setMessage({ kind: 'info', text: 'Your video is finished.', file: r.file });
@@ -147,7 +175,7 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
         <span className="muted small">{saved === 'saving' ? 'Saving…' : 'Saved'}</span>
         <span className="spacer" />
         <span className="muted small">
-          {project.clips.length} clip{project.clips.length === 1 ? '' : 's'} · about {fmtTime(total)}
+          {project.clips.length} clip{project.clips.length === 1 ? '' : 's'} · about {fmtTime(finalLength)}
         </span>
         <button onClick={makePreview} disabled={!!job || !!blocker} title={blocker ?? 'Make a quick, small version to check your edit'}>
           {preview ? 'Update preview' : 'Make preview'}
@@ -161,12 +189,14 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
       </header>
 
       {job && (
-        <div className="jobbar">
-          <div className="jobfill" style={{ width: `${Math.round(job.fraction * 100)}%` }} />
-          <span>
-            {job.kind === 'preview' ? 'Making the preview' : 'Making your video'}… {Math.round(job.fraction * 100)}%
+        <div className="jobbar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(job.fraction * 100)}>
+          <div className={`jobfill${job.fraction < 0.005 ? ' waiting' : ''}`} style={job.fraction < 0.005 ? undefined : { width: `${job.fraction * 100}%` }} />
+          <span className="jobtext">
+            <strong>{job.kind === 'preview' ? 'Making the preview' : 'Making your video'}</strong>
+            {job.fraction < 0.005 ? ' · getting started…' : ` · ${Math.floor(job.fraction * 100)}%`}
+            <span className="muted"> · {timeLeft(job)}</span>
           </span>
-          <button className="ghost" onClick={() => api.render.cancel()}>Cancel</button>
+          <button onClick={() => api.render.cancel()}>Cancel</button>
         </div>
       )}
       {message && (
@@ -231,13 +261,33 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
         <div className="bartitle">
           <strong>Video</strong>
           <span className="muted small">Click a clip to add a caption · click &gt; to choose a transition · press and hold a clip, then drag it to move it</span>
+          <span className="spacer" />
+          <label className="tlen" title="How long each transition lasts. Longer is more obvious; shorter is a quick cut.">
+            Transition length
+            <input
+              type="range"
+              min={MIN_TRANSITION_SEC}
+              max={maxTransition}
+              step={0.1}
+              value={transitionSec}
+              onChange={(e) => edit((p) => ({ ...p, transitionSec: Number(e.target.value) }))}
+            />
+            <strong>{transitionSec.toFixed(1)} s</strong>
+          </label>
         </div>
+        {maxTransition < MAX_TRANSITION_SEC && Number.isFinite(shortest) && (
+          <div className="muted small tlimit">
+            Transitions can be up to {maxTransition.toFixed(1)} s with your shortest clip or card ({fmtTime(shortest)}).
+          </div>
+        )}
         <VideoBar
           clips={project.clips}
           meta={meta}
           defaultTransition={project.defaultTransition}
           selected={selected}
           onSelect={setSelected}
+          totalSec={total}
+          finalSec={finalLength}
           onAdd={addVideos}
           onMove={moveClip}
           onRemove={removeClip}

@@ -15,6 +15,10 @@ interface Props {
   defaultTransition: TransitionKey;
   selected: number | null;
   onSelect: (i: number | null) => void;
+  /** Sum of the clips' own lengths. */
+  totalSec: number;
+  /** Length of the finished video (cards and overlapping transitions included). */
+  finalSec: number;
   onAdd: () => void;
   onMove: (from: number, to: number) => void;
   onRemove: (i: number) => void;
@@ -189,6 +193,11 @@ export function VideoBar(p: Props) {
         <button className={`addtile${clips.length === 0 ? ' first' : ''}`} onClick={p.onAdd} title="Add video clips">
           <span className="plus">+</span>
           <span>{clips.length === 0 ? 'Add your first video' : 'Add video'}</span>
+          {clips.length > 0 && (
+            <span className="addtotal" title={`The finished video will be about ${fmtTime(p.finalSec)} (cover, ending and overlapping transitions included)`}>
+              {clips.length} clip{clips.length === 1 ? '' : 's'} · {fmtTime(p.totalSec)} so far
+            </span>
+          )}
         </button>
       </div>
     </div>

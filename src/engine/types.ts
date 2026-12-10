@@ -1,6 +1,10 @@
 /** Shared types for the Blue Sky Video Editor (desktop) engine. */
 
 /** Every transition the engine can render: FFmpeg `xfade` names. Same list as the mobile app. */
+/** Longest transition the user can choose (also limited to half of the shortest clip). */
+export const MAX_TRANSITION_SEC = 3;
+export const MIN_TRANSITION_SEC = 0.2;
+
 export const TRANSITIONS = [
   'wipeleft', 'wiperight', 'wipeup', 'wipedown',
   'slideleft', 'slideright', 'slideup', 'slidedown',

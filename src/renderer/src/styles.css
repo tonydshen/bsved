@@ -76,16 +76,24 @@ label { display: block; margin: 10px 0 4px; color: var(--muted); font-size: 12px
 .form label.check { display: flex; gap: 8px; align-items: center; color: var(--text); font-size: 13px; margin-top: 4px; }
 .form input[type=checkbox] { width: auto; }
 
-.jobbar { position: relative; margin: 10px 14px 0; background: var(--panel2); border-radius: 8px; height: 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 10px; overflow: hidden; }
-.jobfill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--accent-dim); transition: width 0.2s; }
-.jobbar span, .jobbar button { position: relative; }
+.jobbar { position: relative; margin: 10px 14px 0; background: #0f1a28; border: 1px solid var(--accent-dim); border-radius: 8px; height: 46px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; overflow: hidden; }
+.jobfill { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(90deg, #1f5fa8, var(--accent)); opacity: 0.75; transition: width 0.4s linear; }
+.jobfill.waiting { width: 35%; background: repeating-linear-gradient(110deg, #1f4f82 0 14px, #2a67a8 14px 28px); animation: jobslide 1.2s linear infinite; }
+@keyframes jobslide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+.jobtext, .jobbar button { position: relative; text-shadow: 0 1px 2px rgba(0,0,0,0.6); }
+.jobtext .muted { color: #c8d6e6; }
+.tlen { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.tlen input[type=range] { width: 140px; accent-color: var(--accent); }
+.tlen strong { min-width: 40px; text-align: right; }
+.tlimit { padding: 0 14px 4px; }
+.addtotal { font-size: 12px; color: var(--text); }
 .msg { display: flex; align-items: center; gap: 10px; margin: 10px 14px 0; padding: 8px 12px; border-radius: 8px; }
 .msg.info { background: #16382a; color: #a4e8c6; }
 .msg.error { background: #3a2024; color: #ffb3b3; }
 .msgtext { flex: 1; white-space: pre-wrap; font-size: 12px; max-height: 120px; overflow: auto; }
 
 .barpanel { padding: 12px 14px; }
-.bartitle { display: flex; gap: 14px; align-items: baseline; margin-bottom: 8px; }
+.bartitle { display: flex; gap: 14px; align-items: center; margin-bottom: 8px; }
 
 /* video bar */
 .vbar { display: flex; align-items: flex-start; overflow-x: auto; overflow-y: hidden; padding: 8px 4px 14px; min-height: 150px; }

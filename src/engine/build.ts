@@ -16,7 +16,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assDocument, captionEvent, assEscape, type AssEvent } from './ass.js';
 import { assetsDir, ffmpegPath } from './binaries.js';
-import type { MediaInfo, Project, RenderOptions, SubtitleCue } from './types.js';
+import { MAX_TRANSITION_SEC, MIN_TRANSITION_SEC, type MediaInfo, type Project, type RenderOptions, type SubtitleCue } from './types.js';
 
 export interface BuildInput {
   project: Project;
@@ -61,7 +61,7 @@ export function buildRender(input: BuildInput): BuildResult {
 
   // A transition must be shorter than half of every segment it touches.
   const shortest = Math.min(...segs.map((s) => s.dur));
-  const T = segs.length > 1 ? clamp(project.transitionSec, 0.2, Math.max(0.2, Math.min(2, shortest * 0.5))) : 0;
+  const T = segs.length > 1 ? clamp(project.transitionSec, MIN_TRANSITION_SEC, Math.max(MIN_TRANSITION_SEC, Math.min(MAX_TRANSITION_SEC, shortest * 0.5))) : 0;
 
   const args: string[] = ['-y', '-hide_banner', '-nostats', '-progress', 'pipe:1'];
   const filters: string[] = [];
