@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Project } from '../../engine/types';
 import type { ProjectEntry, Session } from '../../shared/api';
+import { Version } from './Version';
 import { api } from './lib';
 
 export function ProjectsScreen({
@@ -38,6 +39,7 @@ export function ProjectsScreen({
     <div className="screen">
       <header className="topbar">
         <strong>Blue Sky Video Editor</strong>
+        <Version />
         <span className="spacer" />
         <span className="muted">{session.name}</span>
         <button onClick={onSignOut}>Sign out</button>

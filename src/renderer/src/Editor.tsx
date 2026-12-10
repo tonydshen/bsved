@@ -3,6 +3,7 @@ import { MAX_TRANSITION_SEC, MIN_TRANSITION_SEC, type Clip, type Position, type 
 import type { Quality } from '../../shared/api';
 import { SoundBar } from './SoundBar';
 import { VideoBar } from './VideoBar';
+import { Version } from './Version';
 import { api, baseName, fileUrl, fmtTime, renderKey } from './lib';
 
 export interface Meta {
@@ -174,6 +175,7 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
         <strong className="ptitle-main" title="The project name is your video's title">{project.title}</strong>
         <span className="muted small">{saved === 'saving' ? 'Saving…' : 'Saved'}</span>
         <span className="spacer" />
+        <Version />
         <span className="muted small">
           {project.clips.length} clip{project.clips.length === 1 ? '' : 's'} · about {fmtTime(finalLength)}
         </span>
