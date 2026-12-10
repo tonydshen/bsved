@@ -1,7 +1,7 @@
 {
   "name": "bsved",
   "productName": "Blue Sky Video Editor",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Blue Sky Video Editor - desktop version. Edits locally with FFmpeg.",
   "private": true,
   "type": "module",

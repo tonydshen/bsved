@@ -55,12 +55,16 @@ export interface BsvedApi {
   media: {
     probe(path: string): Promise<{ ok: true; info: MediaInfo } | { ok: false; error: string }>;
     thumbnail(path: string): Promise<string | null>;
+    /** Starts making the small preview copy of a clip in the background. */
+    prepare(path: string): Promise<void>;
+    /** How many preview copies are still being made. */
+    onPreparing(cb: (pending: number) => void): () => void;
   };
   render: {
     preview(project: Project): Promise<{ ok: true; file: string; durationSec: number } | { ok: false; error: string }>;
     export(project: Project, quality: Quality): Promise<{ ok: true; file: string } | { ok: false; error: string; cancelled?: boolean }>;
     cancel(): Promise<void>;
-    onProgress(cb: (fraction: number) => void): () => void;
+    onProgress(cb: (fraction: number, label?: string) => void): () => void;
   };
   reveal(path: string): Promise<void>;
 }

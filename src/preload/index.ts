@@ -28,13 +28,19 @@ const api: BsvedApi = {
   media: {
     probe: (path) => call('media:probe', path),
     thumbnail: (path) => call('media:thumbnail', path),
+    prepare: (path) => call('media:prepare', path),
+    onPreparing: (cb) => {
+      const handler = (_: unknown, n: number) => cb(n);
+      ipcRenderer.on('media:preparing', handler);
+      return () => ipcRenderer.removeListener('media:preparing', handler);
+    },
   },
   render: {
     preview: (project) => call('render:preview', project),
     export: (project, quality) => call('render:export', project, quality),
     cancel: () => call('render:cancel'),
     onProgress: (cb) => {
-      const handler = (_: unknown, fraction: number) => cb(fraction);
+      const handler = (_: unknown, fraction: number, label?: string) => cb(fraction, label);
       ipcRenderer.on('render:progress', handler);
       return () => ipcRenderer.removeListener('render:progress', handler);
     },

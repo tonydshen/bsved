@@ -8,6 +8,7 @@ import { FINAL_QUALITY, PREVIEW_QUALITY, type Project, type RenderOptions } from
 import type { Quality } from '../shared/api';
 import { currentSession, login, logout, register } from './auth';
 import { thumbnail } from './media';
+import { ensureProxy, hasProxy, watchPending } from './proxy';
 import { createOrOpen, listProjects, loadProject, projectsDir, removeProject, saveProject, setProjectsDir } from './projects';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -71,8 +72,8 @@ function createWindow() {
   }
 }
 
-function sendProgress(fraction: number) {
-  win?.webContents.send('render:progress', fraction);
+function sendProgress(fraction: number, label?: string) {
+  win?.webContents.send('render:progress', fraction, label);
 }
 
 const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'mts', 'm2ts', '3gp', 'wmv', 'mpg', 'mpeg'];
@@ -85,6 +86,12 @@ function registerIpc() {
   ipcMain.handle('auth:login', (_e, email: string, password: string) => login(email, password));
   ipcMain.handle('auth:register', (_e, info) => register(info));
   ipcMain.handle('auth:logout', () => logout());
+
+  // Warm the preview copies in the background as clips are added, so the first preview is quick too.
+  ipcMain.handle('media:prepare', (_e, path: string) => {
+    ensureProxy(path).catch(() => undefined);
+  });
+  watchPending((n) => win?.webContents.send('media:preparing', n));
 
   ipcMain.handle('projects:list', () => listProjects());
   ipcMain.handle('projects:create', (_e, title: string) => createOrOpen(title));
@@ -153,9 +160,36 @@ function registerIpc() {
       mkdirSync(dir, { recursive: true });
       for (const f of readdirSync(dir)) rmSync(join(dir, f), { force: true }); // keep only the latest
       const file = join(dir, `preview-${Date.now()}.mp4`);
-      const { durationSec } = await guarded((signal) =>
-        renderProject({ project, options: PREVIEW_QUALITY, outFile: file, onProgress: sendProgress, signal }),
-      );
+      const { durationSec } = await guarded(async (signal) => {
+        // Previews are built from small cached copies of the clips (made once, the first time).
+        const n = project.clips.length;
+        const needCopies = project.clips.some((c) => !hasProxy(c.path));
+        const share = needCopies ? 0.7 : 0; // how much of the bar the one-time copying takes
+        const fast: Project = { ...project, clips: [] };
+        for (let i = 0; i < n; i++) {
+          const c = project.clips[i];
+          let path = c.path;
+          if (!hasProxy(c.path)) {
+            const label = `Preparing clip ${i + 1} of ${n} (first preview only)`;
+            sendProgress((i / n) * share, label);
+            try {
+              const copy = ensureProxy(c.path, (f) => sendProgress(((i + f) / n) * share, label));
+              path = await Promise.race([
+                copy,
+                new Promise<never>((_, rej) => signal.addEventListener('abort', () => rej(new Error('Cancelled.')))),
+              ]);
+            } catch (e) {
+              if (signal.aborted) throw e;
+              /* can't make a small copy: use the original for this clip */
+            }
+          } else path = await ensureProxy(c.path);
+          fast.clips.push({ ...c, path });
+        }
+        return renderProject({
+          project: fast, options: PREVIEW_QUALITY, outFile: file, signal,
+          onProgress: (f) => sendProgress(share + (1 - share) * f, 'Making the preview'),
+        });
+      });
       return { ok: true, file, durationSec };
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };

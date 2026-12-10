@@ -16,7 +16,7 @@ import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { assDocument, captionEvent, assEscape, type AssEvent } from './ass.js';
 import { assetsDir, ffmpegPath } from './binaries.js';
-import { MAX_TRANSITION_SEC, MIN_TRANSITION_SEC, type MediaInfo, type Project, type RenderOptions, type SubtitleCue } from './types.js';
+import { gapSeconds, type MediaInfo, type Project, type RenderOptions, type SubtitleCue } from './types.js';
 
 export interface BuildInput {
   project: Project;
@@ -59,9 +59,6 @@ export function buildRender(input: BuildInput): BuildResult {
   project.clips.forEach((_, i) => segs.push({ kind: 'clip', clipIndex: i, dur: clipInfos[i].durationSec }));
   if (project.ending.enabled) segs.push({ kind: 'ending', dur: project.ending.durationSec });
 
-  // A transition must be shorter than half of every segment it touches.
-  const shortest = Math.min(...segs.map((s) => s.dur));
-  const T = segs.length > 1 ? clamp(project.transitionSec, MIN_TRANSITION_SEC, Math.max(MIN_TRANSITION_SEC, Math.min(MAX_TRANSITION_SEC, shortest * 0.5))) : 0;
 
   const args: string[] = ['-y', '-hide_banner', '-nostats', '-progress', 'pipe:1'];
   const filters: string[] = [];
@@ -143,6 +140,8 @@ export function buildRender(input: BuildInput): BuildResult {
       a.kind === 'clip' && b.kind === 'clip'
         ? (project.clips[a.clipIndex!].transitionAfter ?? project.defaultTransition)
         : project.defaultTransition;
+    // Each gap gets the length asked for, limited only by the two neighbours (half of the shorter one).
+    const T = gapSeconds(project.transitionSec, a.dur, b.dur);
     const vx = `xv${i}`, ax = `xa${i}`;
     filters.push(`[${prevV}][${segLabels[i]}]xfade=transition=${style}:duration=${num(T)}:offset=${num(running - T)}[${vx}]`);
     filters.push(`[${prevA}][${audioLabels[i]}]acrossfade=d=${num(T)}:c1=tri:c2=tri[${ax}]`);

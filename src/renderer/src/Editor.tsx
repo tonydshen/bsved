@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MAX_TRANSITION_SEC, MIN_TRANSITION_SEC, type Clip, type Position, type Project, type TransitionKey } from '../../engine/types';
+import { MAX_TRANSITION_SEC, MIN_TRANSITION_SEC, gapSeconds, type Clip, type Position, type Project, type TransitionKey } from '../../engine/types';
 import type { Quality } from '../../shared/api';
 import { SoundBar } from './SoundBar';
 import { VideoBar } from './VideoBar';
@@ -15,7 +15,7 @@ export interface Meta {
 }
 
 type SettingsTab = 'Cover' | 'Ending' | 'Description';
-type Job = { kind: 'preview' | 'export'; fraction: number; startedAt: number } | null;
+type Job = { kind: 'preview' | 'export'; fraction: number; startedAt: number; label?: string } | null;
 
 /** "0:42 so far · about 1:10 left". The estimate waits until there's enough progress to mean something. */
 function timeLeft(job: NonNullable<Job>): string {
@@ -66,6 +66,7 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
         if (r.info.hasVideo) {
           const thumb = await api.media.thumbnail(p);
           if (thumb) setMeta((m) => ({ ...m, [p]: { ...m[p], thumb } }));
+          if (project.clips.some((c) => c.path === p)) api.media.prepare(p); // small copy for quick previews
         }
       })();
     }
@@ -81,7 +82,9 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
   }, [running]);
 
   // --- Progress of a preview or export. ---
-  useEffect(() => api.render.onProgress((fraction) => setJob((j) => (j ? { ...j, fraction } : j))), []);
+  useEffect(() => api.render.onProgress((fraction, label) => setJob((j) => (j ? { ...j, fraction, label: label ?? j.label } : j))), []);
+  const [preparing, setPreparing] = useState(0);
+  useEffect(() => api.media.onPreparing(setPreparing), []);
 
   const missing = paths.filter((p) => meta[p]?.status === 'missing');
   const total = project.clips.reduce((s, c) => s + (meta[c.path]?.durationSec ?? 0), 0);
@@ -89,16 +92,23 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
     project.clips.length === 0 ? 'Add at least one video first.'
     : missing.length > 0 ? `Some files can't be found: ${missing.map(baseName).join(', ')}. Remove them or move them back.`
     : null;
-  // A transition has to be shorter than half of every clip (and card) it touches.
-  const shortest = Math.min(
-    ...project.clips.map((c) => meta[c.path]?.durationSec ?? Infinity),
-    ...(project.cover.enabled ? [project.cover.durationSec] : []),
-    ...(project.ending.enabled ? [project.ending.durationSec] : []),
-  );
-  const maxTransition = Math.max(MIN_TRANSITION_SEC, Math.min(MAX_TRANSITION_SEC, Math.floor((shortest / 2) * 10) / 10));
+  // Pieces in play order. A transition is limited to half of the shorter of the two pieces it joins.
+  const pieces = [
+    ...(project.cover.enabled ? [{ card: true, dur: project.cover.durationSec }] : []),
+    ...project.clips.map((c) => ({ card: false, dur: meta[c.path]?.durationSec ?? 0 })),
+    ...(project.ending.enabled ? [{ card: true, dur: project.ending.durationSec }] : []),
+  ];
+  const clipDurs = project.clips.map((c) => meta[c.path]?.durationSec ?? Infinity);
+  const shortestClip = clipDurs.length > 1 ? Math.min(...clipDurs) : Infinity;
+  const maxTransition = Math.max(MIN_TRANSITION_SEC, Math.min(MAX_TRANSITION_SEC, Math.floor((shortestClip / 2) * 10) / 10));
   const transitionSec = Math.min(project.transitionSec, maxTransition);
-  const gaps = Math.max(0, project.clips.length - 1 + (project.cover.enabled ? 1 : 0) + (project.ending.enabled ? 1 : 0));
-  const finalLength = total + (project.cover.enabled ? project.cover.durationSec : 0) + (project.ending.enabled ? project.ending.durationSec : 0) - gaps * transitionSec;
+  let finalLength = pieces.reduce((s, x) => s + x.dur, 0);
+  let cardCapped: number | null = null; // shortest transition next to a cover or ending card, if that card limits it
+  for (let k = 1; k < pieces.length; k++) {
+    const g = gapSeconds(transitionSec, pieces[k - 1].dur, pieces[k].dur);
+    finalLength -= g;
+    if ((pieces[k - 1].card || pieces[k].card) && g < transitionSec - 0.05) cardCapped = Math.min(cardCapped ?? g, g);
+  }
   const current = renderKey(project);
   const stale = !!preview && preview.key !== current;
 
@@ -176,6 +186,11 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
         <span className="muted small">{saved === 'saving' ? 'Saving…' : 'Saved'}</span>
         <span className="spacer" />
         <Version />
+        {preparing > 0 && !job && (
+          <span className="muted small" title="Small copies of your clips are made once, so previews are quick.">
+            Getting clips ready for quick previews ({preparing} left)…
+          </span>
+        )}
         <span className="muted small">
           {project.clips.length} clip{project.clips.length === 1 ? '' : 's'} · about {fmtTime(finalLength)}
         </span>
@@ -194,7 +209,7 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
         <div className="jobbar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(job.fraction * 100)}>
           <div className={`jobfill${job.fraction < 0.005 ? ' waiting' : ''}`} style={job.fraction < 0.005 ? undefined : { width: `${job.fraction * 100}%` }} />
           <span className="jobtext">
-            <strong>{job.kind === 'preview' ? 'Making the preview' : 'Making your video'}</strong>
+            <strong>{job.label ?? (job.kind === 'preview' ? 'Making the preview' : 'Making your video')}</strong>
             {job.fraction < 0.005 ? ' · getting started…' : ` · ${Math.floor(job.fraction * 100)}%`}
             <span className="muted"> · {timeLeft(job)}</span>
           </span>
@@ -277,9 +292,14 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
             <strong>{transitionSec.toFixed(1)} s</strong>
           </label>
         </div>
-        {maxTransition < MAX_TRANSITION_SEC && Number.isFinite(shortest) && (
+        {maxTransition < MAX_TRANSITION_SEC && Number.isFinite(shortestClip) && (
           <div className="muted small tlimit">
-            Transitions can be up to {maxTransition.toFixed(1)} s with your shortest clip or card ({fmtTime(shortest)}).
+            Transitions can be up to {maxTransition.toFixed(1)} s with your shortest clip ({fmtTime(shortestClip)}).
+          </div>
+        )}
+        {cardCapped !== null && (
+          <div className="muted small tlimit">
+            The transition next to the cover or ending is {cardCapped.toFixed(1)} s, because that card is only a few seconds long. Give it more seconds on screen to lengthen it.
           </div>
         )}
         <VideoBar

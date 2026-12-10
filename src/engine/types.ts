@@ -5,6 +5,12 @@
 export const MAX_TRANSITION_SEC = 3;
 export const MIN_TRANSITION_SEC = 0.2;
 
+/** Length of the transition between two neighbours: as asked, but under half of the shorter one. */
+export function gapSeconds(requested: number, durA: number, durB: number): number {
+  const cap = Math.min(MAX_TRANSITION_SEC, Math.min(durA, durB) * 0.5);
+  return Math.min(Math.max(requested, MIN_TRANSITION_SEC), Math.max(MIN_TRANSITION_SEC, cap));
+}
+
 export const TRANSITIONS = [
   'wipeleft', 'wiperight', 'wipeup', 'wipedown',
   'slideleft', 'slideright', 'slideup', 'slidedown',
