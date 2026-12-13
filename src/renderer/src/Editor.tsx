@@ -1,6 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { MAX_TRANSITION_SEC, MIN_TRANSITION_SEC, gapSeconds, type Clip, type Position, type Project, type TransitionKey } from '../../engine/types';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  COVER_SUBTITLE_SIZE, COVER_TITLE_SIZE, ENDING_REST_RATIO, ENDING_SIZE, MAX_TRANSITION_SEC, MIN_TRANSITION_SEC, gapSeconds,
+  type Clip, type Position, type Project, type TransitionKey,
+} from '../../engine/types';
 import type { Quality } from '../../shared/api';
+import { CardLookControls, CardPreview } from './CardStyle';
 import { SoundBar } from './SoundBar';
 import { VideoBar } from './VideoBar';
 import { Version } from './Version';
@@ -36,10 +40,22 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
   const [job, setJob] = useState<Job>(null);
   const [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string; file?: string } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
+  // Whether the cover / ending are in the preview and the finished video. They start from the project's saved
+  // choice (Cover and Ending tabs) and can be flipped here for one preview or video without changing the project.
+  const [incl, setIncl] = useState({ cover: initial.cover.enabled, ending: initial.ending.enabled });
   const asked = useRef(new Set<string>());
   const first = useRef(true);
 
   const edit = useCallback((fn: (p: Project) => Project) => setProject(fn), []);
+
+  // Changing the saved choice on a tab also moves the switch beside Preview.
+  useEffect(() => setIncl((i) => ({ ...i, cover: project.cover.enabled })), [project.cover.enabled]);
+  useEffect(() => setIncl((i) => ({ ...i, ending: project.ending.enabled })), [project.ending.enabled]);
+  // What is actually previewed and exported.
+  const eff = useMemo<Project>(
+    () => ({ ...project, cover: { ...project.cover, enabled: incl.cover }, ending: { ...project.ending, enabled: incl.ending } }),
+    [project, incl],
+  );
 
   // --- Autosave: the project file is small, so save a moment after every change. ---
   useEffect(() => {
@@ -94,9 +110,9 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
     : null;
   // Pieces in play order. A transition is limited to half of the shorter of the two pieces it joins.
   const pieces = [
-    ...(project.cover.enabled ? [{ card: true, dur: project.cover.durationSec }] : []),
+    ...(eff.cover.enabled ? [{ card: true, dur: eff.cover.durationSec }] : []),
     ...project.clips.map((c) => ({ card: false, dur: meta[c.path]?.durationSec ?? 0 })),
-    ...(project.ending.enabled ? [{ card: true, dur: project.ending.durationSec }] : []),
+    ...(eff.ending.enabled ? [{ card: true, dur: eff.ending.durationSec }] : []),
   ];
   const clipDurs = project.clips.map((c) => meta[c.path]?.durationSec ?? Infinity);
   const shortestClip = clipDurs.length > 1 ? Math.min(...clipDurs) : Infinity;
@@ -109,7 +125,7 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
     finalLength -= g;
     if ((pieces[k - 1].card || pieces[k].card) && g < transitionSec - 0.05) cardCapped = Math.min(cardCapped ?? g, g);
   }
-  const current = renderKey(project);
+  const current = renderKey(eff);
   const stale = !!preview && preview.key !== current;
 
   // --- Clip editing. ---
@@ -160,7 +176,7 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
     setMessage(null);
     setJob({ kind: 'preview', fraction: 0, startedAt: Date.now() });
     const key = current;
-    const r = await api.render.preview(project);
+    const r = await api.render.preview(eff);
     setJob(null);
     if (r.ok) setPreview({ file: r.file, key, durationSec: r.durationSec });
     else setMessage({ kind: 'error', text: r.error });
@@ -170,7 +186,7 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
     setExportOpen(false);
     setMessage(null);
     setJob({ kind: 'export', fraction: 0, startedAt: Date.now() });
-    const r = await api.render.export(project, quality);
+    const r = await api.render.export(eff, quality);
     setJob(null);
     if (r.ok) setMessage({ kind: 'info', text: 'Your video is finished.', file: r.file });
     else if (!r.cancelled) setMessage({ kind: 'error', text: r.error });
@@ -193,6 +209,10 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
         )}
         <span className="muted small">
           {project.clips.length} clip{project.clips.length === 1 ? '' : 's'} · about {fmtTime(finalLength)}
+        </span>
+        <span className="incl" title="Choose what goes into the preview and the video. To join several videos into one, leave the cover off all but the first and the ending off all but the last.">
+          <label><input type="checkbox" checked={incl.cover} onChange={(e) => setIncl({ ...incl, cover: e.target.checked })} /> Cover</label>
+          <label><input type="checkbox" checked={incl.ending} onChange={(e) => setIncl({ ...incl, ending: e.target.checked })} /> Ending</label>
         </span>
         <button onClick={makePreview} disabled={!!job || !!blocker} title={blocker ?? 'Make a quick, small version to check your edit'}>
           {preview ? 'Update preview' : 'Make preview'}
@@ -246,23 +266,62 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
             ))}
           </div>
           {tab === 'Cover' && (
-            <div className="form">
-              <label className="check"><input type="checkbox" checked={project.cover.enabled} onChange={(e) => edit((p) => ({ ...p, cover: { ...p.cover, enabled: e.target.checked } }))} /> Show a cover at the start</label>
-              <label>Cover title</label>
-              <input placeholder={project.title} value={project.cover.title} disabled={!project.cover.enabled} onChange={(e) => edit((p) => ({ ...p, cover: { ...p.cover, title: e.target.value } }))} />
-              <label>Subtitle</label>
-              <input placeholder="e.g. Summer 2026" value={project.cover.subtitle} disabled={!project.cover.enabled} onChange={(e) => edit((p) => ({ ...p, cover: { ...p.cover, subtitle: e.target.value } }))} />
-              <label>Seconds on screen</label>
-              <input type="number" min={1.5} max={10} step={0.5} value={project.cover.durationSec} disabled={!project.cover.enabled} onChange={(e) => edit((p) => ({ ...p, cover: { ...p.cover, durationSec: Math.min(10, Math.max(1.5, Number(e.target.value) || 3)) } }))} />
+            <div className="form cardform">
+              <label className="check"><input type="checkbox" checked={project.cover.enabled} onChange={(e) => edit((p) => ({ ...p, cover: { ...p.cover, enabled: e.target.checked } }))} /> Use a cover at the start (the switch beside Preview can override this for one video)</label>
+              <div className="cardcols">
+                <div className="cardfields">
+                  <label>Cover title</label>
+                  <input placeholder={project.title} value={project.cover.title} onChange={(e) => edit((p) => ({ ...p, cover: { ...p.cover, title: e.target.value } }))} />
+                  <label>Subtitle</label>
+                  <input placeholder="e.g. Summer 2026" value={project.cover.subtitle} onChange={(e) => edit((p) => ({ ...p, cover: { ...p.cover, subtitle: e.target.value } }))} />
+                  <label className="slider">Title size
+                    <input type="range" min={COVER_TITLE_SIZE.min} max={COVER_TITLE_SIZE.max} value={project.cover.titleSize} onChange={(e) => edit((p) => ({ ...p, cover: { ...p.cover, titleSize: Number(e.target.value) } }))} />
+                    <span className="pct">{project.cover.titleSize}</span>
+                  </label>
+                  <label className="slider">Subtitle size
+                    <input type="range" min={COVER_SUBTITLE_SIZE.min} max={COVER_SUBTITLE_SIZE.max} value={project.cover.subtitleSize} onChange={(e) => edit((p) => ({ ...p, cover: { ...p.cover, subtitleSize: Number(e.target.value) } }))} />
+                    <span className="pct">{project.cover.subtitleSize}</span>
+                  </label>
+                  <label>Seconds on screen</label>
+                  <input type="number" min={1.5} max={10} step={0.5} value={project.cover.durationSec} onChange={(e) => edit((p) => ({ ...p, cover: { ...p.cover, durationSec: Math.min(10, Math.max(1.5, Number(e.target.value) || 3)) } }))} />
+                </div>
+                <div className="cardside">
+                  <CardPreview
+                    look={project.cover}
+                    lines={[
+                      { text: project.cover.title.trim() || project.title, size: project.cover.titleSize, bold: true },
+                      ...(project.cover.subtitle.trim() ? [{ text: project.cover.subtitle.trim(), size: project.cover.subtitleSize, bold: false }] : []),
+                    ]}
+                  />
+                  <CardLookControls look={project.cover} onChange={(patch) => edit((p) => ({ ...p, cover: { ...p.cover, ...patch } }))} />
+                </div>
+              </div>
             </div>
           )}
           {tab === 'Ending' && (
-            <div className="form">
-              <label className="check"><input type="checkbox" checked={project.ending.enabled} onChange={(e) => edit((p) => ({ ...p, ending: { ...p.ending, enabled: e.target.checked } }))} /> Show an ending at the close</label>
-              <label>Lines (one per line: message, credits, copyright…)</label>
-              <textarea rows={4} value={project.ending.lines.join('\n')} disabled={!project.ending.enabled} onChange={(e) => edit((p) => ({ ...p, ending: { ...p.ending, lines: e.target.value.split('\n') } }))} />
-              <label>Seconds on screen</label>
-              <input type="number" min={2} max={15} step={0.5} value={project.ending.durationSec} disabled={!project.ending.enabled} onChange={(e) => edit((p) => ({ ...p, ending: { ...p.ending, durationSec: Math.min(15, Math.max(2, Number(e.target.value) || 5)) } }))} />
+            <div className="form cardform">
+              <label className="check"><input type="checkbox" checked={project.ending.enabled} onChange={(e) => edit((p) => ({ ...p, ending: { ...p.ending, enabled: e.target.checked } }))} /> Use an ending at the close (the switch beside Preview can override this for one video)</label>
+              <div className="cardcols">
+                <div className="cardfields">
+                  <label>Lines (one per line: message, credits, copyright…)</label>
+                  <textarea rows={4} value={project.ending.lines.join('\n')} onChange={(e) => edit((p) => ({ ...p, ending: { ...p.ending, lines: e.target.value.split('\n') } }))} />
+                  <label className="slider">Text size
+                    <input type="range" min={ENDING_SIZE.min} max={ENDING_SIZE.max} value={project.ending.fontSize} onChange={(e) => edit((p) => ({ ...p, ending: { ...p.ending, fontSize: Number(e.target.value) } }))} />
+                    <span className="pct">{project.ending.fontSize}</span>
+                  </label>
+                  <label>Seconds on screen</label>
+                  <input type="number" min={2} max={15} step={0.5} value={project.ending.durationSec} onChange={(e) => edit((p) => ({ ...p, ending: { ...p.ending, durationSec: Math.min(15, Math.max(2, Number(e.target.value) || 5)) } }))} />
+                </div>
+                <div className="cardside">
+                  <CardPreview
+                    look={project.ending}
+                    lines={project.ending.lines.map((l) => l.trim()).filter(Boolean).map((text, k) => ({
+                      text, bold: k === 0, size: k === 0 ? project.ending.fontSize : Math.max(14, Math.round(project.ending.fontSize * ENDING_REST_RATIO)),
+                    }))}
+                  />
+                  <CardLookControls look={project.ending} onChange={(patch) => edit((p) => ({ ...p, ending: { ...p.ending, ...patch } }))} />
+                </div>
+              </div>
             </div>
           )}
           {tab === 'Description' && (
@@ -343,12 +402,13 @@ export function Editor({ path, initial, onClose }: { path: string; initial: Proj
         <SoundBar project={project} meta={meta} edit={edit} onAddMusic={() => pickSound('music')} onAddVoice={() => pickSound('voice')} />
       </section>
 
-      {exportOpen && <ExportDialog onClose={() => setExportOpen(false)} onStart={doExport} />}
+      {exportOpen && <ExportDialog incl={incl} setIncl={setIncl} onClose={() => setExportOpen(false)} onStart={doExport} />}
     </div>
   );
 }
 
-function ExportDialog({ onClose, onStart }: { onClose: () => void; onStart: (q: Quality) => void }) {
+type Incl = { cover: boolean; ending: boolean };
+function ExportDialog({ incl, setIncl, onClose, onStart }: { incl: Incl; setIncl: (i: Incl) => void; onClose: () => void; onStart: (q: Quality) => void }) {
   const [q, setQ] = useState<Quality>('final');
   return (
     <div className="modal" onClick={onClose}>
@@ -357,6 +417,11 @@ function ExportDialog({ onClose, onStart }: { onClose: () => void; onStart: (q: 
         <p className="muted">Your video is made on this computer. Nothing is uploaded.</p>
         <label className="radio"><input type="radio" checked={q === 'final'} onChange={() => setQ('final')} /> Full HD 1080p <span className="muted">(best quality, larger file)</span></label>
         <label className="radio"><input type="radio" checked={q === 'hd'} onChange={() => setQ('hd')} /> HD 720p <span className="muted">(smaller file, faster)</span></label>
+        <div className="exportincl">
+          <label><input type="checkbox" checked={incl.cover} onChange={(e) => setIncl({ ...incl, cover: e.target.checked })} /> Put the cover at the start</label>
+          <label><input type="checkbox" checked={incl.ending} onChange={(e) => setIncl({ ...incl, ending: e.target.checked })} /> Put the ending at the close</label>
+          <span className="muted small">Making several videos to join later? Keep the cover on the first one and the ending on the last.</span>
+        </div>
         <div className="row end">
           <button onClick={onClose}>Cancel</button>
           <button className="primary" onClick={() => onStart(q)}>Choose where to save…</button>

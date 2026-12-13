@@ -2,10 +2,10 @@ import { useState } from 'react';
 import type { Session } from '../../shared/api';
 import { api } from './lib';
 
-export function SignIn({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
+export function SignIn({ onSignedIn, notice = '' }: { onSignedIn: (s: Session) => void; notice?: string }) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [f, setF] = useState({ firstName: '', lastName: '', email: '', phone: '', password: '', again: '' });
-  const [error, setError] = useState('');
+  const [f, setF] = useState({ firstName: '', middleName: '', lastName: '', suffix: '', email: '', phone: '', password: '', again: '' });
+  const [error, setError] = useState(notice);
   const [busy, setBusy] = useState(false);
   const set = (k: keyof typeof f) => (e: React.ChangeEvent<HTMLInputElement>) => setF({ ...f, [k]: e.target.value });
   const registering = mode === 'register';
@@ -19,7 +19,7 @@ export function SignIn({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
     }
     setBusy(true);
     const r = registering
-      ? await api.auth.register({ firstName: f.firstName, lastName: f.lastName, email: f.email, phone: f.phone, password: f.password })
+      ? await api.auth.register({ firstName: f.firstName, middleName: f.middleName, lastName: f.lastName, suffix: f.suffix, email: f.email, phone: f.phone, password: f.password })
       : await api.auth.login(f.email, f.password);
     setBusy(false);
     if (r.ok) onSignedIn(r.session);
@@ -40,8 +40,22 @@ export function SignIn({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
           <>
             <label>First name</label>
             <input type="text" autoFocus required value={f.firstName} onChange={set('firstName')} autoComplete="given-name" />
-            <label>Last name</label>
-            <input type="text" required value={f.lastName} onChange={set('lastName')} autoComplete="family-name" />
+            <label>Middle name <span className="muted small">(optional)</span></label>
+            <input type="text" value={f.middleName} onChange={set('middleName')} autoComplete="additional-name" />
+            <div className="namerow">
+              <div>
+                <label>Last name</label>
+                <input type="text" required value={f.lastName} onChange={set('lastName')} autoComplete="family-name" />
+              </div>
+              <div className="narrow">
+                <label>Suffix <span className="muted small">(optional)</span></label>
+                <input type="text" list="name-suffixes" maxLength={20} placeholder="Jr." value={f.suffix} onChange={set('suffix')} autoComplete="honorific-suffix" />
+                <datalist id="name-suffixes">
+                  {['Sr.', 'Jr.', 'I', 'II', 'III', 'IV', 'V'].map((x) => <option key={x} value={x} />)}
+                </datalist>
+              </div>
+            </div>
+            <p className="muted small">Middle name and suffix help tell apart customers who share a common name.</p>
           </>
         )}
         <label>Email</label>

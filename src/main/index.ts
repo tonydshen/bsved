@@ -6,7 +6,7 @@ import { probe } from '../engine/probe';
 import { renderProject } from '../engine/render';
 import { FINAL_QUALITY, PREVIEW_QUALITY, type Project, type RenderOptions } from '../engine/types';
 import type { Quality } from '../shared/api';
-import { currentSession, login, logout, register } from './auth';
+import { currentSession, login, logout, register, takeNotice } from './auth';
 import { thumbnail } from './media';
 import { ensureProxy, hasProxy, watchPending } from './proxy';
 import { createOrOpen, listProjects, loadProject, projectsDir, removeProject, saveProject, setProjectsDir } from './projects';
@@ -80,7 +80,7 @@ const VIDEO_EXT = ['mp4', 'mov', 'm4v', 'mkv', 'avi', 'webm', 'mts', 'm2ts', '3g
 const AUDIO_EXT = ['mp3', 'm4a', 'aac', 'wav', 'flac', 'ogg', 'opus', 'wma', 'mp4', 'mov', 'mkv', 'webm', 'm4v'];
 
 function registerIpc() {
-  ipcMain.handle('app:startup', () => ({ openPath: process.env.BSVED_OPEN ?? null, version: app.getVersion() }));
+  ipcMain.handle('app:startup', () => ({ openPath: process.env.BSVED_OPEN ?? null, version: app.getVersion(), notice: takeNotice() }));
 
   ipcMain.handle('auth:current', () => currentSession());
   ipcMain.handle('auth:login', (_e, email: string, password: string) => login(email, password));
@@ -130,6 +130,15 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(win!, {
       title: 'Add a sound file',
       filters: [{ name: 'Audio or video with sound', extensions: AUDIO_EXT }, { name: 'All files', extensions: ['*'] }],
+      properties: ['openFile'],
+    });
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  });
+
+  ipcMain.handle('pick:image', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Choose a background picture',
+      filters: [{ name: 'Pictures', extensions: ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'] }, { name: 'All files', extensions: ['*'] }],
       properties: ['openFile'],
     });
     return r.canceled ? null : (r.filePaths[0] ?? null);

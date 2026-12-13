@@ -24,6 +24,7 @@ const api: BsvedApi = {
   pick: {
     videos: () => call('pick:videos'),
     audio: () => call('pick:audio'),
+    image: () => call('pick:image'),
   },
   media: {
     probe: (path) => call('media:probe', path),

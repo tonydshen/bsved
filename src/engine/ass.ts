@@ -27,6 +27,12 @@ export function assEscape(text: string): string {
     .replace(/\r?\n/g, '\\N');
 }
 
+/** ASS colour tag value (`&HBBGGRR&`) from '#RRGGBB'. */
+export function assRgb(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  return colour(n).replace(/^&H00/, '&H') + '&';
+}
+
 /** ASS colour from 0xRRGGBB and opacity 0..1. */
 function colour(rgb: number, opacity = 1): string {
   const r = (rgb >> 16) & 255, g = (rgb >> 8) & 255, b = rgb & 255;

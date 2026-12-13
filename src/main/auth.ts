@@ -50,6 +50,14 @@ function saved(r: Reply, fallbackEmail: string): Result {
 
 const OFFLINE = "Can't reach datacommlab.com. Check your internet connection and try again.";
 
+/** Why the saved sign-in was dropped when the server answered "not subscribed", shown once on the sign-in page. */
+let notice: string | null = null;
+export function takeNotice(): string | null {
+  const n = notice;
+  notice = null;
+  return n;
+}
+
 export async function currentSession(): Promise<Session | null> {
   const s = readSession();
   if (!s) return null;
@@ -57,6 +65,12 @@ export async function currentSession(): Promise<Session | null> {
   if (!s.token) return null;
   const r = await post({ action: 'session', token: s.token });
   if (r && r.status === 401) {
+    logout();
+    return null;
+  }
+  if (r && r.status === 403) {
+    // Subscription unsubscribed or suspended: sign out, and say why.
+    notice = r.data.error ?? 'Your subscription is not active.';
     logout();
     return null;
   }
@@ -81,7 +95,9 @@ export async function register(info: RegisterInfo): Promise<Result> {
   const r = await post({
     action: 'register',
     first_name: info.firstName,
+    middle_name: info.middleName,
     last_name: info.lastName,
+    suffix: info.suffix,
     email: info.email.trim(),
     phone: info.phone,
     password: info.password,

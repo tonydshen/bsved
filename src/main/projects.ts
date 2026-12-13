@@ -2,7 +2,9 @@
 import { app } from 'electron';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { newProject, type Project } from '../engine/types';
+import {
+  COVER_SUBTITLE_SIZE, COVER_TITLE_SIZE, DEFAULT_CARD_BG, DEFAULT_CARD_TEXT, ENDING_SIZE, clampNum, newProject, safeColor, type Project,
+} from '../engine/types';
 import type { ProjectEntry } from '../shared/api';
 
 /**
@@ -49,11 +51,21 @@ export function loadProject(path: string): Project {
   const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<Project>;
   // Fill anything an older or hand-edited file lacks, so the editor never crashes.
   const base = newProject(raw.title ?? 'Untitled');
+  const cover = { ...base.cover, ...raw.cover };
+  const ending = { ...base.ending, ...raw.ending };
+  // Projects saved before cover/ending styling existed have none of these; hand-edited ones may have junk.
+  cover.bgColor = safeColor(cover.bgColor, DEFAULT_CARD_BG);
+  cover.textColor = safeColor(cover.textColor, DEFAULT_CARD_TEXT);
+  cover.titleSize = clampNum(cover.titleSize, COVER_TITLE_SIZE.min, COVER_TITLE_SIZE.max, COVER_TITLE_SIZE.def);
+  cover.subtitleSize = clampNum(cover.subtitleSize, COVER_SUBTITLE_SIZE.min, COVER_SUBTITLE_SIZE.max, COVER_SUBTITLE_SIZE.def);
+  ending.bgColor = safeColor(ending.bgColor, DEFAULT_CARD_BG);
+  ending.textColor = safeColor(ending.textColor, DEFAULT_CARD_TEXT);
+  ending.fontSize = clampNum(ending.fontSize, ENDING_SIZE.min, ENDING_SIZE.max, ENDING_SIZE.def);
   return {
     ...base,
     ...raw,
-    cover: { ...base.cover, ...raw.cover },
-    ending: { ...base.ending, ...raw.ending },
+    cover,
+    ending,
     audio: { ...base.audio, ...raw.audio },
     clips: raw.clips ?? [],
     subtitles: raw.subtitles ?? [],

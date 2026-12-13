@@ -19,7 +19,11 @@ export interface Session {
 
 export interface RegisterInfo {
   firstName: string;
+  /** Optional. */
+  middleName: string;
   lastName: string;
+  /** Optional: Sr., Jr., I, II, III … */
+  suffix: string;
   email: string;
   phone: string;
   password: string;
@@ -28,7 +32,7 @@ export interface RegisterInfo {
 export type Quality = 'final' | 'hd';
 
 export interface BsvedApi {
-  startup(): Promise<{ openPath: string | null; version: string }>;
+  startup(): Promise<{ openPath: string | null; version: string; notice: string | null }>;
   auth: {
     current(): Promise<Session | null>;
     login(email: string, password: string): Promise<{ ok: true; session: Session } | { ok: false; error: string }>;
@@ -51,6 +55,8 @@ export interface BsvedApi {
   pick: {
     videos(): Promise<string[]>;
     audio(): Promise<string | null>;
+    /** A picture for a cover or ending background. */
+    image(): Promise<string | null>;
   };
   media: {
     probe(path: string): Promise<{ ok: true; info: MediaInfo } | { ok: false; error: string }>;

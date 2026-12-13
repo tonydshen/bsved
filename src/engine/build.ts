@@ -12,11 +12,15 @@
  * that order: setpts rebases timestamps to zero (xfade needs that) but marks
  * the frame rate unknown, which FFmpeg 7's xfade rejects, so fps re-declares it.
  */
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { assDocument, captionEvent, assEscape, type AssEvent } from './ass.js';
+import { assDocument, assEscape, assRgb, captionEvent, type AssEvent } from './ass.js';
 import { assetsDir, ffmpegPath } from './binaries.js';
-import { gapSeconds, type MediaInfo, type Project, type RenderOptions, type SubtitleCue } from './types.js';
+import {
+  COVER_SUBTITLE_SIZE, COVER_TITLE_SIZE, DEFAULT_CARD_BG, DEFAULT_CARD_TEXT, ENDING_REST_RATIO, ENDING_SIZE,
+  clampNum, gapSeconds, safeColor,
+  type CardLook, type MediaInfo, type Project, type RenderOptions, type SubtitleCue,
+} from './types.js';
 
 export interface BuildInput {
   project: Project;
@@ -44,6 +48,32 @@ type Seg = { kind: 'cover' | 'clip' | 'ending'; clipIndex?: number; dur: number 
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n));
 const num = (n: number) => n.toFixed(3).replace(/\.?0+$/, '') || '0';
 
+/** Rough count of lines `text` takes at `size` (720-high design units): the card is 1280 wide with side margins. */
+function estLines(text: string, size: number): number {
+  return text.split('\n').reduce((n, part) => n + Math.max(1, Math.ceil(([...part].length * 0.62 * size) / 1180)), 0);
+}
+
+/** One block of centred text on a card: where it sits is worked out by stacking blocks around the middle. */
+interface CardBlock { text: string; size: number; style: 'Title' | 'Subtitle'; gapBefore: number }
+
+function cardEvents(blocks: CardBlock[], look: Required<Pick<CardLook, 'textColor'>> & { hasImage: boolean }, w: number, h: number, dur: number): AssEvent[] {
+  const s = h / 720;
+  const heights = blocks.map((b) => estLines(b.text, b.size) * b.size * 1.2);
+  const total = heights.reduce((a, x) => a + x, 0) + blocks.reduce((a, b, k) => a + (k > 0 ? b.gapBefore : 0), 0);
+  let y = 360 - total / 2;
+  return blocks.map((b, k) => {
+    if (k > 0) y += b.gapBefore;
+    const centre = y + heights[k] / 2;
+    y += heights[k];
+    // Over a picture the text gets a dark outline so it stays readable on light or busy areas.
+    const edge = look.hasImage ? `\\bord${num(3 * s)}\\3c&H000000&\\shad${num(2 * s)}` : '';
+    return {
+      start: 0, end: dur + 1, style: b.style, text: assEscape(b.text),
+      tags: `\\an5\\fs${Math.round(b.size * s)}\\1c${assRgb(look.textColor)}${edge}\\pos(${Math.round(w / 2)},${Math.round(centre * s)})`,
+    };
+  });
+}
+
 export function buildRender(input: BuildInput): BuildResult {
   const { project, clipInfos, options, workDir, outFile } = input;
   const { width: w, height: h, fps } = options;
@@ -65,7 +95,6 @@ export function buildRender(input: BuildInput): BuildResult {
   const segLabels: string[] = [];
   const audioLabels: string[] = [];
   let inputIndex = 0;
-  const card = `color=c=0x0D47A1:s=${w}x${h}:r=${fps}`;
 
   segs.forEach((seg, n) => {
     const dur = num(seg.dur);
@@ -92,29 +121,38 @@ export function buildRender(input: BuildInput): BuildResult {
           : `anullsrc=r=44100:cl=stereo,atrim=0:${dur},asetpts=PTS-STARTPTS[${aOut}]`,
       );
     } else {
-      args.push('-f', 'lavfi', '-t', dur, '-i', card);
-      const i = inputIndex++;
-      chain = `[${i}:v]format=yuv420p,setsar=1`;
-      const s = h / 720;
-      if (seg.kind === 'cover') {
-        const title = project.cover.title.trim() || project.title.trim();
-        if (title) {
-          events.push({ start: 0, end: seg.dur + 1, style: 'Title', text: assEscape(title),
-            tags: `\\an5\\pos(${Math.round(w / 2)},${Math.round(h / 2 - 40 * s)})` });
-        }
-        if (project.cover.subtitle.trim()) {
-          events.push({ start: 0, end: seg.dur + 1, style: 'Subtitle', text: assEscape(project.cover.subtitle.trim()),
-            tags: `\\an5\\pos(${Math.round(w / 2)},${Math.round(h / 2 + 50 * s)})` });
-        }
-      } else {
-        const lines = project.ending.lines.map((l) => l.trim()).filter(Boolean);
-        const step = 56 * s;
-        lines.forEach((line, k) => {
-          const y = h / 2 + k * step - ((lines.length - 1) * step) / 2;
-          events.push({ start: 0, end: seg.dur + 1, style: k === 0 ? 'Title' : 'Subtitle', text: assEscape(line),
-            tags: `\\an5\\fs${Math.round((k === 0 ? 48 : 30) * s)}\\pos(${Math.round(w / 2)},${Math.round(y)})` });
-        });
+      const isCover = seg.kind === 'cover';
+      const look = isCover ? project.cover : project.ending;
+      const bg = safeColor(look.bgColor, DEFAULT_CARD_BG);
+      const textColor = safeColor(look.textColor, DEFAULT_CARD_TEXT);
+      const image = look.bgImage?.trim();
+      if (image && !existsSync(image)) {
+        throw new Error(`The ${isCover ? 'cover' : 'ending'} background picture can't be found: ${image}`);
       }
+      if (image) {
+        // A still picture, scaled to fill the frame (the overflow is cropped), held for the card's length.
+        args.push('-loop', '1', '-framerate', String(fps), '-t', dur, '-i', resolve(image));
+        const i = inputIndex++;
+        chain = `[${i}:v]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1,format=yuv420p`;
+      } else {
+        args.push('-f', 'lavfi', '-t', dur, '-i', `color=c=0x${bg.slice(1)}:s=${w}x${h}:r=${fps}`);
+        const i = inputIndex++;
+        chain = `[${i}:v]format=yuv420p,setsar=1`;
+      }
+      const blocks: CardBlock[] = [];
+      if (isCover) {
+        const title = project.cover.title.trim() || project.title.trim();
+        const sub = project.cover.subtitle.trim();
+        if (title) blocks.push({ text: title, size: clampNum(project.cover.titleSize, COVER_TITLE_SIZE.min, COVER_TITLE_SIZE.max, COVER_TITLE_SIZE.def), style: 'Title', gapBefore: 0 });
+        if (sub) blocks.push({ text: sub, size: clampNum(project.cover.subtitleSize, COVER_SUBTITLE_SIZE.min, COVER_SUBTITLE_SIZE.max, COVER_SUBTITLE_SIZE.def), style: 'Subtitle', gapBefore: 14 });
+      } else {
+        const size = clampNum(project.ending.fontSize, ENDING_SIZE.min, ENDING_SIZE.max, ENDING_SIZE.def);
+        project.ending.lines.map((l) => l.trim()).filter(Boolean).forEach((line, k) =>
+          blocks.push(k === 0
+            ? { text: line, size, style: 'Title', gapBefore: 0 }
+            : { text: line, size: Math.max(14, Math.round(size * ENDING_REST_RATIO)), style: 'Subtitle', gapBefore: 8 }));
+      }
+      events.push(...cardEvents(blocks, { textColor, hasImage: !!image }, w, h, seg.dur));
       filters.push(`anullsrc=r=44100:cl=stereo,atrim=0:${dur},asetpts=PTS-STARTPTS[${aOut}]`);
     }
 

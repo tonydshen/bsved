@@ -54,6 +54,49 @@ export interface SubtitleCue {
   text: string;
 }
 
+/** Look shared by the cover and ending cards. Sizes are on a 720-high frame and scale with the video. */
+export interface CardLook {
+  /** '#RRGGBB'. Used when there is no background image (and while the image is missing). */
+  bgColor: string;
+  /** '#RRGGBB' text colour. */
+  textColor: string;
+  /** Absolute path of a picture drawn behind the text, scaled to fill the frame. */
+  bgImage?: string;
+}
+
+export interface Cover extends CardLook {
+  enabled: boolean;
+  title: string;
+  subtitle: string;
+  durationSec: number;
+  titleSize: number;
+  subtitleSize: number;
+}
+
+export interface Ending extends CardLook {
+  enabled: boolean;
+  lines: string[];
+  durationSec: number;
+  /** Size of the first line; the other lines are drawn smaller (see ENDING_REST_RATIO). */
+  fontSize: number;
+}
+
+export const DEFAULT_CARD_BG = '#0D47A1';
+export const DEFAULT_CARD_TEXT = '#FFFFFF';
+export const COVER_TITLE_SIZE = { min: 24, max: 120, def: 64 };
+export const COVER_SUBTITLE_SIZE = { min: 16, max: 80, def: 34 };
+export const ENDING_SIZE = { min: 20, max: 100, def: 48 };
+/** Lines after the first on the ending card are this fraction of the first line's size. */
+export const ENDING_REST_RATIO = 0.625;
+
+const HEX = /^#[0-9a-fA-F]{6}$/;
+/** A safe '#RRGGBB' (project files can be edited by hand, and the value ends up in an FFmpeg command). */
+export const safeColor = (c: unknown, fallback: string) => (typeof c === 'string' && HEX.test(c) ? c.toUpperCase() : fallback);
+export const clampNum = (n: unknown, lo: number, hi: number, fallback: number) => {
+  const v = Number(n);
+  return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : fallback;
+};
+
 export interface Project {
   version: 1;
   /** The project name is the video's title. */
@@ -62,8 +105,8 @@ export interface Project {
   clips: Clip[];
   defaultTransition: TransitionKey;
   transitionSec: number;
-  cover: { enabled: boolean; title: string; subtitle: string; durationSec: number };
-  ending: { enabled: boolean; lines: string[]; durationSec: number };
+  cover: Cover;
+  ending: Ending;
   audio: {
     /** Volume of the clips' own sound, 0..1.5. Used whether or not other tracks exist. */
     clipVolume: number;
@@ -103,8 +146,15 @@ export function newProject(title = 'Untitled'): Project {
     clips: [],
     defaultTransition: 'wipeleft',
     transitionSec: 1,
-    cover: { enabled: true, title: '', subtitle: '', durationSec: 3 },
-    ending: { enabled: true, lines: ['Thanks for watching!'], durationSec: 5 },
+    cover: {
+      enabled: true, title: '', subtitle: '', durationSec: 3,
+      bgColor: DEFAULT_CARD_BG, textColor: DEFAULT_CARD_TEXT,
+      titleSize: COVER_TITLE_SIZE.def, subtitleSize: COVER_SUBTITLE_SIZE.def,
+    },
+    ending: {
+      enabled: true, lines: ['Thanks for watching!'], durationSec: 5,
+      bgColor: DEFAULT_CARD_BG, textColor: DEFAULT_CARD_TEXT, fontSize: ENDING_SIZE.def,
+    },
     audio: { clipVolume: 1 },
     subtitles: [],
   };
