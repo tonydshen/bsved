@@ -63,7 +63,7 @@ Function BsvedPrepareInstDir
     Return
   ${EndIf}
 
-  ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+  ${If} ${FileExists} "$INSTDIR\${PRODUCT_FILENAME}.exe"
     DetailPrint "Removing the previous installation in $INSTDIR"
     SetOutPath $TEMP                      ; leave the folder so it can be removed
     RMDir /r "$INSTDIR"
@@ -94,7 +94,7 @@ Function BsvedPrepareInstDir
     ${EndIf}
     StrCpy $INSTDIR "$INSTDIR\${APP_FILENAME}"
     ; (that subfolder may itself be a previous install of ours)
-    ${If} ${FileExists} "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+    ${If} ${FileExists} "$INSTDIR\${PRODUCT_FILENAME}.exe"
       SetOutPath $TEMP
       RMDir /r "$INSTDIR"
       ClearErrors
@@ -127,9 +127,9 @@ FunctionEnd
   !ifndef HIDE_RUN_AFTER_FINISH
     Function BsvedStartApp
       SetOutPath $INSTDIR
-      ${StdUtils.ExecShellAsUser} $0 "$INSTDIR\${APP_EXECUTABLE_FILENAME}" "open" ""
+      ${StdUtils.ExecShellAsUser} $0 "$INSTDIR\${PRODUCT_FILENAME}.exe" "open" ""
       ${If} $0 != "ok"
-        Exec '"$INSTDIR\${APP_EXECUTABLE_FILENAME}"'   ; last resort: start it as the installer's own user
+        Exec '"$INSTDIR\${PRODUCT_FILENAME}.exe"'   ; last resort: start it as the installer's own user
       ${EndIf}
     FunctionEnd
     !define MUI_FINISHPAGE_RUN
