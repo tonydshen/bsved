@@ -137,7 +137,7 @@ function next_name_seq(PDO $pdo, string $first, string $middle, string $last, st
     $s = $pdo->prepare(
         "SELECT COUNT(*), COALESCE(MAX(name_seq), 0) FROM customers
          WHERE app_code = ? AND LOWER(first_name) = LOWER(?) AND LOWER(COALESCE(middle_name, '')) = LOWER(?)
-           AND LOWER(last_name) = LOWER(?) AND LOWER(COALESCE(suffix, '')) = LOWER(?) FOR UPDATE"
+           AND LOWER(last_name) = LOWER(?) AND LOWER(COALESCE(suffix, '')) = LOWER(?)"
     );
     $s->execute([BSVED_APP_CODE, $first, $middle, $last, $suffix]);
     [$count, $max] = array_map('intval', $s->fetch(PDO::FETCH_NUM));
